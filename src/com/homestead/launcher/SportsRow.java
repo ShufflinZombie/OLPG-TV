@@ -56,23 +56,63 @@ final class SportsRow extends HorizontalScrollView {
     }
 
     private ImageView mark(String url, int size) {
+        return mark(url, size, null);
+    }
+
+    private ImageView mark(String url, int size, TextView fallback) {
         ImageView icon = new ImageView(getContext());
         icon.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size)));
         icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         Bitmap cached = LOGOS.get(url);
-        if (cached != null) icon.setImageBitmap(cached);
+        if (cached != null) {
+            icon.setImageBitmap(cached);
+            if (fallback != null) fallback.setVisibility(GONE);
+        }
         else if (!url.isEmpty()) LOGO_POOL.execute(() -> {
             try {
                 Bitmap image = logo(url);
-                if (image != null) post(() -> icon.setImageBitmap(image));
+                if (image != null) post(() -> {
+                    icon.setImageBitmap(image);
+                    if (fallback != null) fallback.setVisibility(GONE);
+                });
             } catch (IOException ignored) { /* The text remains available offline. */ }
         });
         return icon;
     }
 
+    private View teamMark(SportsFeed game, int index) {
+        if (!game.hasScores()) return mark(game.logos[index], 38);
+        FrameLayout slot = new FrameLayout(getContext());
+        slot.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+        TextView fallback = line(game.labels[index], 14, 0xffe1dce9, true);
+        fallback.setGravity(Gravity.CENTER);
+        slot.addView(fallback, new FrameLayout.LayoutParams(-1, -1));
+        slot.addView(mark(game.logos[index], 42, fallback), new FrameLayout.LayoutParams(-1, -1));
+        return slot;
+    }
+
     private final LinearLayout cards;
     private final float density;
     private boolean loading;
+    private final List<Runnable> timers = new ArrayList<>();
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            for (Runnable update : timers) update.run();
+            postDelayed(this, 15000);
+        }
+    };
+
+    private boolean showOdds() {
+        return getContext().getSharedPreferences("sports", 0).getBoolean("odds", true);
+    }
+
+    private void toggleOdds() {
+        boolean enabled = !showOdds();
+        getContext().getSharedPreferences("sports", 0).edit().putBoolean("odds", enabled).apply();
+        for (Runnable update : timers) update.run();
+        Toast.makeText(getContext(), enabled ? "Pregame odds on" : "Pregame odds off", Toast.LENGTH_SHORT).show();
+    }
+
     private final Runnable refresh = this::load;
 
     SportsRow(Context ctx) {
@@ -90,17 +130,24 @@ final class SportsRow extends HorizontalScrollView {
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         removeCallbacks(refresh);
+        removeCallbacks(tick);
+        if (visibility == VISIBLE) post(tick);
         if (visibility == VISIBLE && !loading) post(refresh);
     }
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(refresh);
+        removeCallbacks(tick);
         super.onDetachedFromWindow();
     }
 
     private static String fetch(String league) throws IOException {
         String query = league.endsWith("mens-college-basketball") ? "?groups=50&limit=500" : "";
-        URL url = new URL("https://site.api.espn.com/apis/site/v2/sports/" + league + "/scoreboard" + query);
+        return fetchPath(league + "/scoreboard" + query);
+    }
+
+    static String fetchPath(String path) throws IOException {
+        URL url = new URL("https://site.api.espn.com/apis/site/v2/sports/" + path);
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setConnectTimeout(3500);
         connection.setReadTimeout(5000);
@@ -120,13 +167,15 @@ final class SportsRow extends HorizontalScrollView {
 
     private void load() {
         if (loading || !isAttachedToWindow() || getWindowVisibility() != VISIBLE) return;
+        SportsFeed.Options options = SportsSettings.read(getContext());
         loading = true;
         new Thread(() -> {
             List<SportsFeed> results = new ArrayList<>();
             int failures = 0;
             for (String league : SportsFeed.LEAGUES) {
+                if (options.mode(league) == 0) continue;
                 try {
-                    SportsFeed.parse(league, fetch(league), results);
+                    SportsFeed.parse(league, fetch(league), results, options);
                 } catch (IOException | org.json.JSONException ex) {
                     failures++;
                 }
@@ -136,7 +185,7 @@ final class SportsRow extends HorizontalScrollView {
             new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
                 loading = false;
                 if (!isAttachedToWindow() || getWindowVisibility() != VISIBLE) return;
-                if (!hasFocus()) render(results, incomplete);
+                render(results, incomplete, options);
                 postDelayed(refresh, 120000);
             });
         }, "SportsScores").start();
@@ -150,27 +199,44 @@ final class SportsRow extends HorizontalScrollView {
         return false;
     }
 
-    private void render(List<SportsFeed> results, boolean incomplete) {
+    private void render(List<SportsFeed> results, boolean incomplete, SportsFeed.Options options) {
+        View old = cards.getFocusedChild();
+        int selected = cards.indexOfChild(old);
+        int scroll = getScrollX();
+        timers.clear();
         cards.removeAllViews();
         scrollTo(0, 0);
         for (SportsFeed game : results.subList(0, Math.min(24, results.size()))) {
             String[] service = game.service();
             boolean live = "in".equals(game.state);
-            String when = live ? "●  LIVE" : "post".equals(game.state) ? "FINAL" : day(game.start);
+            String when = game.close ? "● CLOSE" : live ? "●  LIVE" : "post".equals(game.state) ? "FINAL" : day(game.start);
             String info = "pre".equals(game.state)
                     ? new java.text.SimpleDateFormat("h:mm a", Locale.US).format(new Date(game.start))
                     : game.detail;
-            if (!game.network.isEmpty()) info += "   ·   " + game.network.split(", ")[0].replace("NBA League Pass", "League Pass");
+            if (!game.network.isEmpty()) info += "   ·   " + game.channel();
             card(game, game.sport, game.title, info, service, live, when);
         }
-        card(null, "NFL", "RedZone", "Open NFL app  ›", SportsFeed.REDZONE, false);
-        View redZone = cards.getChildAt(cards.getChildCount() - 1);
-        cards.removeView(redZone);
-        cards.addView(redZone, Math.min(3, cards.getChildCount()));
+        int slot = SportsFeed.redZoneIndex(results, System.currentTimeMillis());
+        if (slot >= 0 && slot <= cards.getChildCount()) {
+            card(null, "NFL", "RedZone", "Open NFL app  ›", SportsFeed.REDZONE, true, "●  LIVE");
+            View redZone = cards.getChildAt(cards.getChildCount() - 1);
+            cards.removeView(redZone);
+            cards.addView(redZone, slot);
+        }
         if (incomplete || results.isEmpty())
-            card(null, "SPORTS", incomplete ? "Scores unavailable" : "No games this week", "Checking again soon", null, false);
+            card(null, "SPORTS", incomplete ? "Scores unavailable" : "No matching games", "Checking again soon", null, false);
         for (String[] service : SportsFeed.SERVICES)
-            card(null, "STREAMING", service[0], "Open app  ›", service, false);
+            if (options.services.contains(service[0])) card(null, "STREAMING", service[0], "Open app  ›", service, false);
+        card(null, "PREFERENCES", "Pregame odds", "Press OK to toggle", null, false);
+        View setting = cards.getChildAt(cards.getChildCount() - 1);
+        setting.setFocusable(true);
+        setting.setOnClickListener(v -> toggleOdds());
+        if (old != null) {
+            View target = cards.findViewWithTag(old.getTag());
+            if (target == null) target = cards.getChildAt(Math.max(0, Math.min(selected, cards.getChildCount()-1)));
+            target.requestFocus();
+            scrollTo(scroll, 0);
+        }
     }
 
     private String day(long time) {
@@ -196,16 +262,35 @@ final class SportsRow extends HorizontalScrollView {
         return t;
     }
 
-    private void paint(View v, boolean focused, int tint) {
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{focused ? 0xff544267 : tint, 0xf2151226});
+    private int shade(int color, int base) {
+        if (color == 0) return base;
+        return android.graphics.Color.rgb(14 + android.graphics.Color.red(color) * 36 / 100,
+                13 + android.graphics.Color.green(color) * 36 / 100,
+                28 + android.graphics.Color.blue(color) * 36 / 100);
+    }
+
+    private void paint(View v, boolean focused, int tint, SportsFeed game) {
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            game == null ? new int[]{focused ? 0xff544267 : tint, 0xf2151226} :
+                new int[]{shade(game.colors[0], tint), 0xf5191729, shade(game.colors[1], tint)});
         bg.setCornerRadius(dp(15));
         bg.setStroke(dp(focused ? 3 : 1), focused ? 0xffffedd2 : 0x38ffffff);
         v.setBackground(bg);
     }
 
+    private final Map<String,Boolean> available = new HashMap<>();
+    private boolean installed(String pkg) {
+        if (!available.containsKey(pkg)) {
+            android.content.pm.PackageManager pm = getContext().getPackageManager();
+            available.put(pkg, pm.getLeanbackLaunchIntentForPackage(pkg) != null ||
+                    pm.getLaunchIntentForPackage(pkg) != null);
+        }
+        return available.get(pkg);
+    }
+
     private void card(SportsFeed game, String sport, String title, String info, String[] service, boolean live, String... when) {
         LinearLayout v = new LinearLayout(getContext());
+        v.setTag(game == null ? title : game.id);
         v.setOrientation(LinearLayout.VERTICAL);
         v.setGravity(Gravity.CENTER_VERTICAL);
         v.setPadding(dp(12), 0, dp(12), 0);
@@ -221,32 +306,57 @@ final class SportsRow extends HorizontalScrollView {
         badge.setPadding(dp(5), 0, 0, 0);
         badge.setLetterSpacing(0.09f);
         meta.addView(badge, new LinearLayout.LayoutParams(0, -2, 1));
-        meta.addView(line(when.length == 0 ? "" : when[0], 12, live ? 0xff78ffd2 : 0xffe5dfea, true));
+        String status = when.length == 0 ? "" : when[0];
+        TextView flag = line(status, 12, game != null && game.close ? 0xffffbd69 : live ? 0xff78ffd2 : 0xffe5dfea, true);
+        meta.addView(flag);
         v.addView(meta);
         LinearLayout matchup = new LinearLayout(getContext());
         matchup.setGravity(Gravity.CENTER);
         if (game != null && !game.labels[0].isEmpty() && !game.labels[1].isEmpty()) {
             for (int i = 0; i < 2; i++) {
-                if (i == 0) matchup.addView(mark(game.logos[0], 38));
-                TextView team = line(game.labels[i], 20, 0xffffffff, true);
-                if (android.os.Build.VERSION.SDK_INT >= 26) team.setAutoSizeTextTypeUniformWithConfiguration(11, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+                if (i == 0) matchup.addView(teamMark(game, 0));
+                int size = game.hasScores() ? 26 : 20;
+                TextView team = line(game.hasScores() ? game.scores[i] : game.labels[i], size, 0xffffffff, true);
+                if (android.os.Build.VERSION.SDK_INT >= 26) team.setAutoSizeTextTypeUniformWithConfiguration(11, size, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
                 team.setGravity(Gravity.CENTER);
                 matchup.addView(team, new LinearLayout.LayoutParams(0, dp(38), 1));
-                if (i == 0) matchup.addView(line("@", 14, 0xffd6cfe1, false));
-                else matchup.addView(mark(game.logos[1], 38));
+                if (i == 0) matchup.addView(line(game.hasScores() ? "–" : "@", 14, 0xffd6cfe1, false));
+                else matchup.addView(teamMark(game, 1));
             }
         } else {
             TextView heading = line(title, red ? 26 : 20, 0xffffffff, true);
             if (red) heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD_ITALIC);
             matchup.addView(heading);
         }
-        v.addView(matchup, new LinearLayout.LayoutParams(-1, dp(50)));
-        v.addView(line(info, 14, 0xffe1dce9, false));
+        boolean pre = game != null && "pre".equals(game.state);
+        v.addView(matchup, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (pre) {
+            TextView odds = line(game.odds, 13, 0xffffdba8, true);
+            odds.setGravity(Gravity.CENTER);
+            v.addView(odds);
+            Runnable update = () -> {
+                long now = System.currentTimeMillis();
+                String countdown = game.countdown(now);
+                flag.setText(countdown.isEmpty() ? status : countdown);
+                odds.setVisibility(!game.odds.isEmpty() && now < game.start && showOdds() ? VISIBLE : GONE);
+            };
+            timers.add(update);
+            update.run();
+        }
+        if (game != null) v.setOnLongClickListener(view -> { toggleOdds(); return true; });
+        LinearLayout footer = new LinearLayout(getContext());
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        if (game != null && service != null && installed(service[1])) {
+            footer.addView(line("▶  ", 13, 0xff79ffc4, true));
+        }
+        footer.addView(line(info, 14, 0xffe1dce9, false), new LinearLayout.LayoutParams(0, -2, 1));
+        v.addView(footer);
+        v.setPadding(dp(12), dp(6), dp(12), dp(6));
         final int color = red ? 0xffbe1639 : tint;
-        paint(v, false, color);
+        paint(v, false, color, game);
         v.setContentDescription(title + ", " + info);
         v.setFocusable(service != null || when.length > 0);
-        v.setOnFocusChangeListener((view, focused) -> paint(view, focused, color));
+        v.setOnFocusChangeListener((view, focused) -> paint(view, focused, color, game));
         if (service != null) {
             v.setContentDescription(title + ", " + info + ", open " + service[0]);
         }

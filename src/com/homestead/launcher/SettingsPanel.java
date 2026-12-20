@@ -70,6 +70,7 @@ public final class SettingsPanel {
             public void onClick(View v) { host.showPanel(buildLook(c, host, summaries)); }
         });
 
+        p.addRow("Sports", "Teams and coverage", () -> host.showPanel(new SportsSettings(c, host).build())).opens();
         final Panel.Row lang = p.addRow(c.getString(R.string.set_lang), Lang.label(c), null).opens();
         lang.setValueColor(0xFF8FA3B8);
         lang.setHelp(c.getString(R.string.set_lang_help));
