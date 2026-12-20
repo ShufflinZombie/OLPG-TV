@@ -1,0 +1,152 @@
+name: OLPG TV
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Run checks, sync stable Homestead, or release current main
+        options: [check, sync, release]
+        default: check
+
+permissions:
+  contents: read
+concurrency:
+  group: olpg-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'schedule' || vars.OLPG_AUTO_SYNC == 'true'
+    timeout-minutes: 25
+    outputs:
+      upstream: ${{ steps.sync.outputs.upstream }}
+      tree: ${{ steps.sync.outputs.tree }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Merge latest stable release locally
+        id: sync
+        if: github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' && vars.OLPG_AUTO_SYNC == 'true') || inputs.mode == 'sync')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/Sarg338/Homestead/releases/latest --jq .tag_name)
+          git check-ref-format "refs/tags/$tag"
+          git fetch --no-tags https://github.com/Sarg338/Homestead.git "refs/tags/$tag"
+          commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+          if git merge-base --is-ancestor "$commit" HEAD; then
+            echo "Already includes $tag" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git -c user.name=OLPG -c user.email=olpg@users.noreply.github.com merge --no-ff --no-edit "$commit"
+          git diff --exit-code "$GITHUB_SHA" HEAD -- .github tools/olpg* tests build.sh
+          echo "upstream=$commit" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+          echo "Testing Homestead $tag ($commit)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Prepare fork version and update channel
+        id: version
+        if: github.event_name != 'schedule' || steps.sync.outputs.upstream != ''
+        run: |
+          version="3.0.$GITHUB_RUN_NUMBER"
+          sed -i -E "s/versionCode=\"[0-9]+\"/versionCode=\"$((10000 + GITHUB_RUN_NUMBER))\"/; s/versionName=\"[^\"]+\"/versionName=\"$version\"/" AndroidManifest.xml
+          checker=src/com/homestead/launcher/UpdateChecker.java
+          sed -i "s|REPO = \"Sarg338/Homestead\"|REPO = \"$GITHUB_REPOSITORY\"|" "$checker"
+          grep -F "REPO = \"$GITHUB_REPOSITORY\"" "$checker"
+          grep -F "versionName=\"$version\"" AndroidManifest.xml
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v6
+        if: steps.version.outputs.version != ''
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test sports feed and build with disposable key
+        if: steps.version.outputs.version != ''
+        run: |
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/json.jar"
+          echo "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  $RUNNER_TEMP/json.jar" | sha256sum -c -
+          javac --release 11 -cp "$RUNNER_TEMP/json.jar" -d "$RUNNER_TEMP/classes" src/com/homestead/launcher/SportsFeed.java tests/SportsFeedTest.java
+          java -cp "$RUNNER_TEMP/classes:$RUNNER_TEMP/json.jar" com.homestead.launcher.SportsFeedTest
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34' 'build-tools;36.1.0'
+          export HOMESTEAD_KEYSTORE="$RUNNER_TEMP/test.jks" HOMESTEAD_KEYPASS=temporary
+          keytool -genkeypair -alias homestead -keystore "$HOMESTEAD_KEYSTORE" -storepass:env HOMESTEAD_KEYPASS -keypass:env HOMESTEAD_KEYPASS -keyalg RSA -dname CN=CI -validity 2
+          bash build.sh
+          test -s app-aligned.apk
+      - uses: actions/upload-artifact@v7
+        if: steps.version.outputs.version != '' && github.ref == 'refs/heads/main'
+        with:
+          name: unsigned-${{ github.run_id }}
+          path: app-aligned.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  promote:
+    needs: check
+    if: github.ref == 'refs/heads/main' && (needs.check.outputs.upstream != '' || inputs.mode == 'release')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.push.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: push
+        env:
+          UPSTREAM: ${{ needs.check.outputs.upstream }}
+          TREE: ${{ needs.check.outputs.tree }}
+        run: |
+          if [[ -n "$UPSTREAM" ]]; then
+            git fetch --no-tags https://github.com/Sarg338/Homestead.git "$UPSTREAM"
+            git -c user.name=OLPG -c user.email=olpg@users.noreply.github.com merge --no-ff --no-edit "$UPSTREAM"
+            test "$(git rev-parse HEAD^{tree})" = "$TREE"
+            git push origin HEAD:refs/heads/main
+          fi
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: [check, promote]
+    if: vars.OLPG_RELEASES == 'true'
+    environment: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-${{ github.run_id }}
+      - name: Install signing tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0"'
+      - name: Sign and verify
+        env:
+          KEY: ${{ secrets.OLPG_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.OLPG_KEYPASS }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$key"' EXIT
+          printf %s "$KEY" | base64 -d > "$key"
+          unset KEY
+          signer="$ANDROID_HOME/build-tools/36.1.0/apksigner"
+          "$signer" sign --ks "$key" --ks-key-alias olpg --ks-pass env:PASSWORD --key-pass env:PASSWORD --min-sdk-version 22 --out OLPG-TV.apk app-aligned.apk
+          "$signer" verify --min-sdk-version 22 --print-certs OLPG-TV.apk
+          sha256sum OLPG-TV.apk > SHA256SUMS
+      - name: Publish verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.promote.outputs.commit }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$COMMIT"
+          gh release create "v$VERSION" OLPG-TV.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --title "OLPG TV $VERSION" --generate-notes

@@ -125,6 +125,7 @@ public class HomeGrid implements SettingsPanel.Host {
     private int focusedAccent;
     /** The dock's title line, naming the focused dock tile; null without a dock. */
     private TextView dockTitle;
+    private SportsRow dockSports;
     private final java.util.Set<String> dockKeys = new java.util.LinkedHashSet<String>();
 
     private final Map<String, View> cellsByKey = new HashMap<String, View>();
@@ -1296,6 +1297,7 @@ public class HomeGrid implements SettingsPanel.Host {
         dock = Prefs.design(ctx) == Prefs.DESIGN_DOCK;
         dockKeys.clear();
         dockTitle = null;
+        dockSports = null;
         if (!dock) setGlow(0);
         updateClock();
         try {
@@ -1426,6 +1428,11 @@ public class HomeGrid implements SettingsPanel.Host {
         boolean first = true;
         if (restore != null) { addRestoreTile(restore); first = false; }
         if (liveTv != null)  { addLiveTvTile(liveTv); first = false; }
+        if (!Prefs.simpleMode(ctx)) {
+            addHeader("Sports", first);
+            column.addView(new SportsRow(ctx));
+            first = false;
+        }
         // The rows in the order chosen in Settings; an empty or switched-off one is skipped.
         List<String> order = Prefs.rowOrder(ctx);
         for (int i = 0; i < order.size(); i++) {
@@ -1553,6 +1560,16 @@ public class HomeGrid implements SettingsPanel.Host {
             int spacer = ctx.getResources().getDisplayMetrics().heightPixels - slp.topMargin
                     - column.getPaddingTop() - title.getMeasuredHeight() - tlp.bottomMargin
                     - bandH - dp(DOCK_BOTTOM_DP);
+            if (!Prefs.simpleMode(ctx) && spacer >= dp(160)) {
+                TextView sportsLabel = new TextView(ctx);
+                sportsLabel.setText("Sports");
+                sportsLabel.setTextSize(20);
+                paintText(sportsLabel);
+                column.addView(sportsLabel, new LinearLayout.LayoutParams(-1, dp(30)));
+                dockSports = new SportsRow(ctx);
+                column.addView(dockSports, new LinearLayout.LayoutParams(-1, dp(124)));
+                spacer -= dp(154);
+            }
             if (spacer > 0) column.addView(new View(ctx), new LinearLayout.LayoutParams(1, spacer));
         }
         column.addView(title, tlp);
@@ -2477,6 +2494,7 @@ public class HomeGrid implements SettingsPanel.Host {
                         || e.getAction() != android.view.KeyEvent.ACTION_DOWN) {
                     return false;
                 }
+                if (dockSports != null && dockSports.focusCard()) return true;
                 View pill = nearestPill(v);
                 return pill != null && pill.requestFocus();
             }
