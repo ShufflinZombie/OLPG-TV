@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="282" viewBox="0 0 1200 282">
+  <title>Illustration of the OLPG TV sports row</title>
+  <desc>Three fictional matchups show a close football game, a live basketball score and a hockey countdown.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#151328"/><stop offset="1" stop-color="#512e48"/></linearGradient>
+    <linearGradient id="card0"><stop stop-color="#215472"/><stop offset=".5" stop-color="#191729"/><stop offset="1" stop-color="#883341"/></linearGradient>
+    <linearGradient id="card1"><stop stop-color="#6b3879"/><stop offset=".5" stop-color="#191729"/><stop offset="1" stop-color="#17594c"/></linearGradient>
+    <linearGradient id="card2"><stop stop-color="#214578"/><stop offset=".5" stop-color="#191729"/><stop offset="1" stop-color="#643b24"/></linearGradient>
+  </defs>
+  <rect width="1200" height="282" rx="24" fill="url(#sky)"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="white">
+    <text x="32" y="49" font-size="29" font-weight="bold">Sports</text>
+    <g transform="translate(32 73)">
+      <rect width="368" height="177" rx="22" fill="url(#card0)" stroke="#ffedcf" stroke-width="4"/>
+      <text x="22" y="35" font-size="20" font-weight="bold" fill="#ffdaab">NFL</text>
+      <text x="346" y="35" font-size="18" font-weight="bold" text-anchor="end" fill="#ffbf83">●  CLOSE</text>
+      <g transform="translate(50 89)">
+        <path d="M-25 -22 L0 -28 25 -22 23 6 Q21 19 0 30 Q-21 19 -23 6 Z" fill="#215472" stroke="#fff" stroke-width="3"/>
+        <text y="10" font-size="29" font-weight="bold" font-style="italic" text-anchor="middle">R</text>
+      </g>
+      <g transform="translate(318 89)">
+        <path d="M-25 -22 L0 -28 25 -22 23 6 Q21 19 0 30 Q-21 19 -23 6 Z" fill="#883341" stroke="#fff" stroke-width="3"/>
+        <text y="10" font-size="29" font-weight="bold" font-style="italic" text-anchor="middle">W</text>
+      </g>
+      <g font-size="43" text-anchor="middle" font-weight="bold">
+        <text x="127" y="103">24</text><text x="184" y="99" font-size="25" fill="#bcb9cd">–</text><text x="241" y="103">21</text>
+      </g>
+      <text x="22" y="155" font-size="20" fill="#e9e6f2">2:13  ·  4th quarter</text>
+    </g>
+    <g transform="translate(416 73)">
+      <rect width="368" height="177" rx="22" fill="url(#card1)" stroke="#ffffff40" stroke-width="1"/>
+      <text x="22" y="35" font-size="20" font-weight="bold" fill="#ffdaab">NBA</text>
+      <text x="346" y="35" font-size="18" font-weight="bold" text-anchor="end" fill="#71f7d3">●  LIVE</text>
+      <g transform="translate(50 89)">
+        <path d="M-25 -22 L0 -28 25 -22 23 6 Q21 19 0 30 Q-21 19 -23 6 Z" fill="#6b3879" stroke="#fff" stroke-width="3"/>
+        <text y="10" font-size="29" font-weight="bold" font-style="italic" text-anchor="middle">B</text>
+      </g>
+      <g transform="translate(318 89)">
+        <path d="M-25 -22 L0 -28 25 -22 23 6 Q21 19 0 30 Q-21 19 -23 6 Z" fill="#17594c" stroke="#fff" stroke-width="3"/>
+        <text y="10" font-size="29" font-weight="bold" font-style="italic" text-anchor="middle">S</text>
+      </g>
+      <g font-size="43" text-anchor="middle" font-weight="bold">
+        <text x="127" y="103">108</text><text x="184" y="99" font-size="25" fill="#bcb9cd">–</text><text x="241" y="103">95</text>
+      </g>
+      <text x="22" y="155" font-size="20" fill="#e9e6f2">6:18  ·  4th quarter</text>
+    </g>
+    <g transform="translate(800 73)">
+      <rect width="368" height="177" rx="22" fill="url(#card2)" stroke="#ffffff40" stroke-width="1"/>
+      <text x="22" y="35" font-size="20" font-weight="bold" fill="#ffdaab">NHL</text>
+      <text x="346" y="35" font-size="18" font-weight="bold" text-anchor="end" fill="#e8e4fb">IN 18 MIN</text>
+      <g transform="translate(50 89)">
+        <path d="M-25 -22 L0 -28 25 -22 23 6 Q21 19 0 30 Q-21 19 -23 6 Z" fill="#214578" stroke="#fff" stroke-width="3"/>
+        <text y="10" font-size="29" font-weight="bold" font-style="italic" text-anchor="middle">I</text>
+      </g>
+      <g transform="translate(318 89)">
+        <path d="M-25 -22 L0 -28 25 -22 23 6 Q21 19 0 30 Q-21 19 -23 6 Z" fill="#643b24" stroke="#fff" stroke-width="3"/>
+        <text y="10" font-size="29" font-weight="bold" font-style="italic" text-anchor="middle">B</text>
+      </g>
+      <g font-size="34" text-anchor="middle" font-weight="bold">
+        <text x="127" y="103">ICE</text><text x="184" y="99" font-size="25" fill="#bcb9cd">@</text><text x="241" y="103">BAY</text>
+      </g>
+      <text x="22" y="155" font-size="20" fill="#e9e6f2"><tspan fill="#79ffc4">▶  </tspan>7:30 PM  ·  ESPN+</text>
+    </g>
+  </g>
+</svg>
